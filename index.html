@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Recipe calendar</title>
+<meta name="description" content="A recipe list and a day-by-day meal calendar.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Gabarito:wght@600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1c0d14);--ink:light-dark(#2b0f1c,#fbeaf1);--soft:light-dark(#75505f,#cfa9b8);--line:light-dark(#ecdce3,#432735);--tint:light-dark(#fbf0f4,#2b1520);--beet:light-dark(#8c1c4b,#7a1741);--link:light-dark(#8c1c4b,#ff9fc2);--lemon:#ffd43b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Gabarito,Figtree,sans-serif;line-height:1.1;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border:0;border-radius:12px;padding:8px 16px;background:var(--tint);font-weight:600}
+.main{background:var(--lemon);color:#2b0f1c}.plain{background:none;color:var(--link)}
+:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+input,select,textarea{width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--soft);border-radius:10px;background:var(--bg)}
+[hidden]{display:none!important}
+.wrap{max-width:820px;margin:auto;padding-inline:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+header{background:var(--beet);color:#fff;position:sticky;top:0;z-index:2}
+header h1{font-size:26px;padding-block:18px 12px}
+nav{display:flex;gap:6px}
+nav button{flex:1;background:none;color:#fff;border-radius:14px 14px 0 0;min-height:48px;font-size:17px}
+nav button[aria-selected=true]{background:var(--bg);color:var(--ink)}
+header :focus-visible{outline-color:var(--lemon);outline-offset:-4px}
+#note{background:var(--lemon);color:#2b0f1c;padding-block:10px}
+</style>
+<header><div class="wrap"><h1>Recipe calendar</h1>
+<nav role="tablist"><button role="tab" id="t-calendar" aria-controls="calendar">Calendar</button><button role="tab" id="t-recipes" aria-controls="recipes">Recipes</button></nav></div></header>
+<div id="note" role="status" hidden><div class="wrap"></div></div>
+
+<style>
+main{padding-block:12px 96px}
+.more{width:100%;margin-block:8px}
+.wk{font-size:15px;color:var(--soft);font-family:inherit;font-weight:600;padding:20px 0 6px}
+.day{display:grid;grid-template-columns:58px minmax(0,1fr) 44px;gap:12px;padding:12px 0;border-top:1px solid var(--line);align-items:start}
+.date{text-align:center;border-radius:14px;padding:6px 0;background:var(--tint);line-height:1.15;font-size:14px;font-weight:600}
+.date b{display:block;font:700 26px/1.1 Gabarito,sans-serif}
+.today .date{background:var(--beet);color:#fff}
+.past{opacity:.72}
+.none{color:var(--soft);padding-top:10px}
+.meal{display:flex;align-items:center}
+.meal .open{flex:1;text-align:start;background:none;padding:4px 0;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.meal small{display:block;font-size:14px;font-weight:400;color:var(--soft)}
+.x{background:none;padding:0;width:44px;color:var(--soft);font-size:22px;font-weight:400}
+.sum{font-size:14px;color:var(--soft);margin-top:4px}
+.plus{padding:0;width:44px;font-size:24px;line-height:1}
+.tools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding-block:8px 14px}
+.tools select{grid-column:1/-1}
+.rec{display:flex;gap:12px;align-items:center;border-top:1px solid var(--line);padding-block:8px}
+.rec .open{flex:1;text-align:start;background:none;padding:6px 0;line-height:1.3;font-size:17px;overflow-wrap:anywhere}
+.rec small{display:block;font-size:14px;font-weight:400;color:var(--soft);margin-top:2px}
+.empty{text-align:center;padding:28px 0}.empty svg{width:min(240px,70%)}.empty h2{font-size:26px;margin-top:12px}.empty p{color:var(--soft);margin:8px auto 18px;max-width:34ch}
+</style>
+<main class="wrap">
+<section id="calendar" role="tabpanel" aria-labelledby="t-calendar">
+<button class="plain more" id="earlier">Show earlier week</button>
+<div id="days"></div>
+<button class="more" id="later">Show 2 more weeks</button>
+</section>
+<section id="recipes" role="tabpanel" aria-labelledby="t-recipes" hidden>
+<div class="tools"><input type="search" id="find" placeholder="Search recipes" aria-label="Search recipes"><button class="main" id="new">Add recipe</button>
+<select id="kindFilter" aria-label="Filter by meal"></select></div>
+<div id="list"></div>
+</section></main>
+
+<style>
+dialog{width:min(560px,calc(100% - 24px));max-height:90%;border:0;border-radius:20px;padding:20px;background:var(--bg);color:var(--ink);overflow:auto}
+dialog::backdrop{background:#2b0f1ca6}
+dialog h2{font-size:26px;margin-bottom:14px;overflow-wrap:anywhere}
+dialog h3{font-size:19px;margin:20px 0 6px}
+label,legend{display:block;font-weight:600;font-size:15px;margin-bottom:12px;padding:0}
+label input,label select,label textarea{display:block;margin-top:4px;font-weight:400;font-size:16px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;align-items:end}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}.acts .main{flex:1 0 auto}#vActs .main{flex-basis:100%}
+fieldset{border:0;margin:0;padding:0}
+.chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:8px;margin:4px 0 14px}
+.chips button{padding:6px 2px;line-height:1.2;font-size:14px}
+.chips button[aria-pressed=true]{background:var(--beet);color:#fff}
+#pickList{max-height:38vh;overflow:auto;margin-bottom:8px}
+#pickList button{display:block;width:100%;text-align:start;margin-bottom:6px;overflow-wrap:anywhere}
+.facts{color:var(--soft);margin:-6px 0 12px}
+#vBody ul,#vBody ol{margin:0;padding-inline-start:22px}#vBody li{margin-block:5px;overflow-wrap:anywhere}#vBody a{color:var(--link);overflow-wrap:anywhere}
+.err{color:var(--link);font-weight:600}
+#toast{position:fixed;inset:auto 16px 20px;margin:auto;max-width:460px;background:var(--ink);color:var(--bg);border-radius:14px;padding:6px 8px 6px 16px;display:flex;align-items:center;justify-content:space-between;min-height:52px;z-index:3}
+#toast button{background:none;color:inherit;text-decoration:underline}
+</style>
+<dialog id="edit" aria-labelledby="eTitle"><form id="eForm"><h2 id="eTitle">Add recipe</h2>
+<label>Name<input id="f-name" required maxlength="120"></label>
+<div class="two"><label>Meal<select id="f-kind"></select></label><label>Minutes<input id="f-minutes" type="number" min="0" inputmode="numeric"></label>
+<label>Servings<input id="f-servings" type="number" min="1" inputmode="numeric"></label><label>Calories per serving<input id="f-calories" type="number" min="0" inputmode="numeric"></label></div>
+<label>Ingredients, one per line<textarea id="f-ingredients" rows="5"></textarea></label>
+<label>Steps, one per line<textarea id="f-steps" rows="5"></textarea></label>
+<label>Link to the original (optional)<input id="f-link" type="url" placeholder="https://"></label>
+<p class="err" id="eErr" role="alert" hidden></p>
+<div class="acts"><button class="main">Save recipe</button><button type="button" data-close>Cancel</button></div></form></dialog>
+
+<dialog id="view" aria-labelledby="vTitle"><h2 id="vTitle"></h2><div id="vBody"></div>
+<div id="vMove"><h3>On the calendar</h3><div class="two"><label>Day<input type="date" id="m-date"></label><label>Meal<select id="m-kind"></select></label></div></div>
+<div class="acts" id="vActs"><button class="main" id="vPlan">Add to calendar</button><button id="vEdit">Edit</button><button id="vDel">Delete</button><button data-close>Close</button></div></dialog>
+
+<dialog id="plan" aria-labelledby="pTitle"><h2 id="pTitle"></h2>
+<label>Meal<select id="p-kind"></select></label>
+<fieldset><legend>Days (pick one or more)</legend><div class="chips" id="chips"></div></fieldset>
+<label>Or a later date<input type="date" id="p-date"></label>
+<p class="err" id="pErr" role="alert" hidden></p>
+<div class="acts"><button class="main" id="pSave">Add to calendar</button><button data-close>Cancel</button></div></dialog>
+
+<dialog id="pick" aria-labelledby="kTitle"><h2 id="kTitle"></h2>
+<label>Meal<select id="k-kind"></select></label>
+<label>Recipe<input type="search" id="k-find" placeholder="Search, or type any meal"></label>
+<div id="pickList"></div>
+<div class="acts"><button id="kNew">New recipe</button><button data-close>Cancel</button></div></dialog>
+
+<div id="toast" role="status" hidden><span></span><button>Undo</button></div>
+
+<script>
+{
+const $=i=>document.getElementById(i),KINDS=['Breakfast','Lunch','Dinner','Snack'];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const S={recipes:new Map(),meals:new Map()},got={recipes:false,meals:false};
+let db=null,start=0,count=14,editId=null,viewId=null,mealId=null,planId=null,picked=new Set(),pickDay='',thenDay='',timer,tab='calendar';
+const pad=n=>String(n).padStart(2,'0'),iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const plus=n=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),d.getDate()+n)};
+const parse=s=>{const[a,b,c]=s.split('-').map(Number);return new Date(a,b-1,c)};
+const fmt=(d,o)=>d.toLocaleDateString('en-US',o),nice=s=>fmt(parse(s),{weekday:'long',month:'short',day:'numeric'});
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const ready=()=>db&&got.recipes&&got.meals;
+const opts=(a,first)=>(first?`<option value="">${first}</option>`:'')+a.map(k=>`<option>${k}</option>`).join('');
+$('kindFilter').innerHTML=opts(KINDS,'All meals');$('f-kind').innerHTML=opts(KINDS,'Any meal');
+for(const i of['m-kind','p-kind','k-kind'])$(i).innerHTML=opts(KINDS);
+$('p-kind').value=$('k-kind').value='Dinner';
+
+const note=t=>{$('note').hidden=!t;$('note').firstElementChild.textContent=t||''};
+function toast(t,undo){const e=$('toast');e.firstElementChild.textContent=t;e.lastElementChild.hidden=!undo;e.lastElementChild.onclick=()=>{e.hidden=true;undo()};e.hidden=false;clearTimeout(timer);timer=setTimeout(()=>e.hidden=true,7000)}
+
+// Show the change at once, then save it; put it back if saving fails.
+async function put(col,id,val){
+  if(!ready()){toast('Your saved data has not loaded yet. Try again in a moment.');return false}
+  const old=S[col].get(id);
+  val?S[col].set(id,val):S[col].delete(id);draw();
+  try{const ref=db.doc(col+'/'+id);await(val?ref.set(val):ref.delete());return true}
+  catch(e){old?S[col].set(id,old):S[col].delete(id);draw();toast('That did not save. Your browser may be out of space or blocking saved data.');return false}
+}
+const facts=r=>[r.kind||'Any meal',r.minutes&&r.minutes+' min',r.calories&&r.calories+' cal',r.servings&&'serves '+r.servings].filter(Boolean).join(' · ');
+const mealName=m=>S.recipes.get(m.recipeId)?.name||m.name;
+const sorted=()=>[...S.recipes].sort((a,b)=>String(a[1].name).localeCompare(String(b[1].name)));
+
+function drawDays(){
+  const by={};for(const[id,m]of S.meals)(by[m.date]??=[]).push([id,m]);
+  const today=iso(plus(0));let h='';
+  for(let i=start;i<count;i++){
+    const d=plus(i),k=iso(d),ms=(by[k]||[]).sort((a,b)=>KINDS.indexOf(a[1].kind)-KINDS.indexOf(b[1].kind));
+    if(i===start||d.getDay()===0){const s=new Date(d.getFullYear(),d.getMonth(),d.getDate()-d.getDay());h+=`<h2 class="wk">Week of ${fmt(s,{month:'long',day:'numeric',year:'numeric'})}</h2>`}
+    const cal=ms.reduce((t,[,m])=>t+(Number(S.recipes.get(m.recipeId)?.calories)||0),0);
+    h+=`<div class="day${k===today?' today':k<today?' past':''}"><div class="date">${k===today?'Today':fmt(d,{weekday:'short'})}<b>${d.getDate()}</b>${fmt(d,{month:'short'})}</div><div>${
+      ms.map(([id,m])=>`<div class="meal"><button class="open" data-meal="${esc(id)}"><small>${esc(m.kind)}</small>${esc(mealName(m))}</button><button class="x" data-off="${esc(id)}" aria-label="Remove ${esc(mealName(m))}">×</button></div>`).join('')||'<div class="none">Nothing planned</div>'
+    }${cal?`<div class="sum">${cal.toLocaleString('en-US')} calories, one serving each</div>`:''}</div><button class="plus" data-add="${k}" aria-label="Add a meal on ${nice(k)}">+</button></div>`;
+  }
+  $('days').innerHTML=h;
+}
+const plate='<svg viewBox="0 0 240 170" aria-hidden="true"><ellipse cx="124" cy="150" rx="92" ry="12" fill="var(--line)"/><path d="M28 70h184c0 48-36 80-92 80S28 118 28 70z" fill="#8c1c4b"/><path d="M160 70h52c0 48-36 80-92 80 40-14 42-50 40-80z" fill="#6b1238"/><circle cx="78" cy="56" r="24" fill="#e8432e"/><circle cx="71" cy="48" r="6" fill="#ff8a72"/><path d="M98 70c-6-42 14-58 34-62 10 24 6 48-8 62z" fill="#4f9b3a"/><path d="M112 68c0-24 8-40 18-54" stroke="#b9e08c" stroke-width="3" fill="none"/><circle cx="164" cy="52" r="26" fill="#ffd43b"/><circle cx="164" cy="52" r="19" fill="#fff3b8"/><path d="M164 33v38M145 52h38M151 39l26 26M177 39l-26 26" stroke="#ffd43b" stroke-width="3"/><path d="M22 66h196v10H22z" rx="5" fill="#b23a6b"/></svg>';
+function drawList(){
+  const q=$('find').value.trim().toLowerCase(),k=$('kindFilter').value,today=iso(plus(0));
+  if(!S.recipes.size){$('list').innerHTML=got.recipes?`<div class="empty">${plate}<h2>No recipes yet</h2><p>Add your first one, then put it on any day of your calendar.</p></div>`:'<p class="none">Loading your recipes…</p>';return}
+  const next={};for(const m of S.meals.values())if(m.recipeId&&m.date>=today&&(!next[m.recipeId]||m.date<next[m.recipeId]))next[m.recipeId]=m.date;
+  $('list').innerHTML=sorted().filter(([,r])=>(!k||!r.kind||r.kind===k)&&(r.name+' '+(r.ingredients||'')).toLowerCase().includes(q)).map(([id,r])=>`<div class="rec"><button class="open" data-view="${esc(id)}">${esc(r.name)}<small>${esc(facts(r))}</small>${next[id]?`<small>Next: ${nice(next[id])}</small>`:''}</button><button data-plan="${esc(id)}" aria-label="Plan ${esc(r.name)}">Plan</button></div>`).join('')||'<p class="none">No recipes match that search.</p>';
+}
+function draw(){drawDays();drawList()}
+function show(t){tab=t;for(const i of['calendar','recipes']){$(i).hidden=i!==t;$('t-'+i).setAttribute('aria-selected',i===t)}}
+
+const F=['name','kind','minutes','servings','calories','ingredients','steps','link'];
+function openEdit(id,vals){editId=id;const r=vals||S.recipes.get(id)||{};for(const f of F)$('f-'+f).value=r[f]??'';$('eTitle').textContent=id?'Edit recipe':'Add recipe';$('eErr').hidden=true;$('edit').showModal()}
+function openView(id,meal){
+  const m=meal&&S.meals.get(meal),r=S.recipes.get(id);viewId=r?id:null;mealId=meal||null;
+  $('vTitle').textContent=r?r.name:m.name;
+  const lines=(t,tag)=>`<${tag}>`+String(t).split('\n').map(x=>x.trim()).filter(Boolean).map(x=>`<li>${esc(x)}</li>`).join('')+`</${tag}>`;
+  $('vBody').innerHTML=r?`<p class="facts">${esc(facts(r))}</p>${r.ingredients?'<h3>Ingredients</h3>'+lines(r.ingredients,'ul'):''}${r.steps?'<h3>Steps</h3>'+lines(r.steps,'ol'):''}${/^https:\/\//.test(r.link||'')?`<h3>Original</h3><a href="${esc(r.link)}">${esc(r.link)}</a>`:''}`:'<p class="facts">No saved recipe for this meal.</p>';
+  $('vMove').hidden=!m;if(m){$('m-date').value=m.date;$('m-kind').value=m.kind}
+  for(const i of['vPlan','vEdit','vDel'])$(i).hidden=!r;
+  $('view').showModal();$('view').scrollTop=0;
+}
+function openPlan(id){planId=id;picked=new Set();const r=S.recipes.get(id);$('pTitle').textContent='Plan '+r.name;if(r.kind)$('p-kind').value=r.kind;$('p-date').value='';$('pErr').hidden=true;
+  $('chips').innerHTML=Array.from({length:14},(_,i)=>{const d=plus(i);return`<button type="button" aria-pressed="false" data-day="${iso(d)}">${i?fmt(d,{weekday:'short'}):'Today'}<br>${fmt(d,{month:'short',day:'numeric'})}</button>`}).join('');$('plan').showModal()}
+function drawPick(){const raw=$('k-find').value.trim(),q=raw.toLowerCase();
+  $('pickList').innerHTML=sorted().filter(([,r])=>String(r.name).toLowerCase().includes(q)).map(([id,r])=>`<button data-pick="${esc(id)}">${esc(r.name)}</button>`).join('')+(raw?`<button class="plain" data-free>Add “${esc(raw)}” without a recipe</button>`:S.recipes.size?'':'<p class="none">No recipes saved yet. Type a meal above, or add a new recipe.</p>')}
+function openPick(day){pickDay=day;$('kTitle').textContent=nice(day);$('k-find').value='';drawPick();$('pick').showModal()}
+async function addMeal(date,kind,recipeId,name){const id=uid();return await put('meals',id,{date,kind,recipeId:recipeId||'',name})&&id}
+
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if('close'in d){b.closest('dialog').close();thenDay=''}
+  else if(d.add)openPick(d.add);
+  else if(d.meal)openView(S.meals.get(d.meal).recipeId,d.meal);
+  else if(d.off){const m=S.meals.get(d.off);if(await put('meals',d.off,null))toast('Removed from '+nice(m.date),()=>put('meals',d.off,m))}
+  else if(d.view)openView(d.view);
+  else if(d.plan)openPlan(d.plan);
+  else if(d.day){const on=!picked.has(d.day);on?picked.add(d.day):picked.delete(d.day);b.setAttribute('aria-pressed',on)}
+  else if(d.pick||'free'in d){const n=d.pick?S.recipes.get(d.pick).name:$('k-find').value.trim();$('pick').close();if(await addMeal(pickDay,$('k-kind').value,d.pick,n))toast('Added to '+nice(pickDay))}
+});
+for(const t of['calendar','recipes'])$('t-'+t).onclick=()=>{show(t);scrollTo(0,0)};
+$('earlier').onclick=()=>{start-=7;drawDays()};$('later').onclick=()=>{count+=14;drawDays()};
+$('find').oninput=$('kindFilter').onchange=drawList;$('k-find').oninput=drawPick;
+$('new').onclick=()=>{thenDay='';openEdit(null)};
+$('kNew').onclick=()=>{const name=$('k-find').value.trim();thenDay=pickDay;$('pick').close();openEdit(null,{name,kind:$('k-kind').value})};
+$('edit').addEventListener('cancel',()=>thenDay='');
+$('vPlan').onclick=()=>{$('view').close();openPlan(viewId)};
+$('vEdit').onclick=()=>{$('view').close();thenDay='';openEdit(viewId)};
+$('vDel').onclick=async()=>{const id=viewId,r=S.recipes.get(id);$('view').close();if(await put('recipes',id,null))toast('Deleted '+r.name,()=>put('recipes',id,r))};
+$('m-date').onchange=$('m-kind').onchange=()=>{const m=S.meals.get(mealId);if(m&&$('m-date').value)put('meals',mealId,{...m,date:$('m-date').value,kind:$('m-kind').value})};
+$('eForm').onsubmit=async e=>{e.preventDefault();
+  const r={};for(const f of F){const v=$('f-'+f).value.trim();r[f]=['minutes','servings','calories'].includes(f)?(v?Number(v):null):v}
+  const bad=!r.name?'Give the recipe a name.':r.link&&!/^https:\/\//.test(r.link)?'The link needs to start with https://':'';
+  if(bad){$('eErr').textContent=bad;$('eErr').hidden=false;return}
+  const id=editId||uid(),day=thenDay;
+  if(!await put('recipes',id,r)){$('eErr').textContent='Not saved. Your text is still here, so try again.';$('eErr').hidden=false;return}
+  $('edit').close();thenDay='';
+  if(day){if(await addMeal(day,$('k-kind').value,id,r.name))toast('Saved and added to '+nice(day))}else toast('Recipe saved');
+};
+$('pSave').onclick=async()=>{const days=new Set(picked);if($('p-date').value)days.add($('p-date').value);
+  if(!days.size){$('pErr').textContent='Pick at least one day.';$('pErr').hidden=false;return}
+  const r=S.recipes.get(planId),k=$('p-kind').value;$('plan').close();let n=0;for(const x of days)if(await addMeal(x,k,planId,r.name))n++;
+  if(n===days.size)toast(`${r.name} added to ${n} day${n>1?'s':''}`)};
+
+// Saves in this browser with localStorage. Each collection is one JSON object of id -> item.
+const KEY='recipe-calendar:';
+const load=c=>JSON.parse(localStorage.getItem(KEY+c)||'{}');
+const write=(c,id,v)=>{const all=load(c);if(v)all[id]=v;else delete all[id];localStorage.setItem(KEY+c,JSON.stringify(all))};
+const store={doc(path){const[c,id]=path.split('/');return{set:async v=>write(c,id,v),delete:async()=>write(c,id,null)}}};
+function refresh(){for(const c of['recipes','meals']){S[c]=new Map(Object.entries(load(c)));got[c]=true}draw()}
+function boot(){
+  try{refresh();db=store}
+  catch(e){note('This browser is blocking saved data, so recipes cannot be saved here.')}
+}
+show('calendar');draw();boot();
+addEventListener('storage',()=>{if(db)refresh()});
+let seen=iso(plus(0));document.addEventListener('visibilitychange',()=>{const n=iso(plus(0));if(n!==seen){seen=n;draw()}});
+}
+</script></body></html>
