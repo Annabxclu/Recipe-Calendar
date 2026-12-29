@@ -56,6 +56,7 @@ main{padding-block:12px 96px}
 .rec{display:flex;gap:12px;align-items:center;border-top:1px solid var(--line);padding-block:8px}
 .rec .open{flex:1;text-align:start;background:none;padding:6px 0;line-height:1.3;font-size:17px;overflow-wrap:anywhere}
 .rec small{display:block;font-size:14px;font-weight:400;color:var(--soft);margin-top:2px}
+.rec img{width:60px;height:60px;object-fit:cover;border-radius:12px;flex:none}
 .backup{border-top:1px solid var(--line);margin-top:28px;padding-top:20px}.backup h2{font-size:19px}.backup p{color:var(--soft);margin:6px 0 0}.backup button{flex:1}
 .empty{text-align:center;padding:28px 0}.empty svg{width:min(240px,70%)}.empty h2{font-size:26px;margin-top:12px}.empty p{color:var(--soft);margin:8px auto 18px;max-width:34ch}
 </style>
@@ -90,6 +91,8 @@ fieldset{border:0;margin:0;padding:0}
 #pickList button{display:block;width:100%;text-align:start;margin-bottom:6px;overflow-wrap:anywhere}
 .facts{color:var(--soft);margin:-6px 0 12px}
 #vBody ul,#vBody ol{margin:0;padding-inline-start:22px}#vBody li{margin-block:5px;overflow-wrap:anywhere}#vBody a{color:var(--link);overflow-wrap:anywhere}
+.photo{margin-bottom:14px}.photo b{font-weight:600;font-size:15px}.photo .acts{margin-top:6px}
+dialog img{display:block;width:100%;max-height:320px;object-fit:cover;border-radius:14px;margin:4px 0 14px}
 .err{color:var(--link);font-weight:600}
 #toast{position:fixed;inset:auto 16px 20px;margin:auto;max-width:460px;background:var(--ink);color:var(--bg);border-radius:14px;padding:6px 8px 6px 16px;display:flex;align-items:center;justify-content:space-between;min-height:52px;z-index:3}
 #toast button{background:none;color:inherit;text-decoration:underline}
@@ -98,11 +101,14 @@ fieldset{border:0;margin:0;padding:0}
 <label>Name<input id="f-name" required maxlength="120"></label>
 <div class="two"><label>Meal<select id="f-kind"></select></label><label>Minutes<input id="f-minutes" type="number" min="0" inputmode="numeric"></label>
 <label>Servings<input id="f-servings" type="number" min="1" inputmode="numeric"></label><label>Calories per serving<input id="f-calories" type="number" min="0" inputmode="numeric"></label></div>
+<div class="photo"><b>Photo</b><img id="ePhoto" alt="Photo of this recipe" hidden>
+<div class="acts"><button type="button" id="photoAdd">Add photo</button><button type="button" id="photoOff" hidden>Remove photo</button></div>
+<input type="file" id="photoFile" accept="image/*" aria-label="Recipe photo" hidden></div>
 <label>Ingredients, one per line<textarea id="f-ingredients" rows="5"></textarea></label>
 <label>Steps, one per line<textarea id="f-steps" rows="5"></textarea></label>
 <label>Link to the original (optional)<input id="f-link" type="url" placeholder="https://"></label>
 <p class="err" id="eErr" role="alert" hidden></p>
-<div class="acts"><button class="main">Save recipe</button><button type="button" data-close>Cancel</button></div></form></dialog>
+<div class="acts"><button class="main" id="eSave">Save recipe</button><button type="button" data-close>Cancel</button></div></form></dialog>
 
 <dialog id="view" aria-labelledby="vTitle"><h2 id="vTitle"></h2><div id="vBody"></div>
 <div id="vMove"><h3>On the calendar</h3><div class="two"><label>Day<input type="date" id="m-date"></label><label>Meal<select id="m-kind"></select></label></div></div>
@@ -176,18 +182,25 @@ function drawList(){
   const q=$('find').value.trim().toLowerCase(),k=$('kindFilter').value,today=iso(plus(0));
   if(!S.recipes.size){$('list').innerHTML=got.recipes?`<div class="empty">${plate}<h2>No recipes yet</h2><p>Add your first one, then put it on any day of your calendar.</p></div>`:'<p class="none">Loading your recipes…</p>';return}
   const next={};for(const m of S.meals.values())if(m.recipeId&&m.date>=today&&(!next[m.recipeId]||m.date<next[m.recipeId]))next[m.recipeId]=m.date;
-  $('list').innerHTML=sorted().filter(([,r])=>(!k||!r.kind||r.kind===k)&&(r.name+' '+(r.ingredients||'')).toLowerCase().includes(q)).map(([id,r])=>`<div class="rec"><button class="open" data-view="${esc(id)}">${esc(r.name)}<small>${esc(facts(r))}</small>${next[id]?`<small>Next: ${nice(next[id])}</small>`:''}</button><button data-plan="${esc(id)}" aria-label="Plan ${esc(r.name)}">Plan</button></div>`).join('')||'<p class="none">No recipes match that search.</p>';
+  $('list').innerHTML=sorted().filter(([,r])=>(!k||!r.kind||r.kind===k)&&(r.name+' '+(r.ingredients||'')).toLowerCase().includes(q)).map(([id,r])=>`<div class="rec">${pics.has(id)?`<img src="${pics.get(id).url}" alt="" decoding="async">`:''}<button class="open" data-view="${esc(id)}">${esc(r.name)}<small>${esc(facts(r))}</small>${next[id]?`<small>Next: ${nice(next[id])}</small>`:''}</button><button data-plan="${esc(id)}" aria-label="Plan ${esc(r.name)}">Plan</button></div>`).join('')||'<p class="none">No recipes match that search.</p>';
 }
 function draw(){drawDays();drawList()}
 function show(t){tab=t;for(const i of['calendar','recipes']){$(i).hidden=i!==t;$('t-'+i).setAttribute('aria-selected',i===t)}}
 
+let draft,picking=0; // draft: undefined = photo unchanged, null = removed, text = new photo
+function showDraft(){const src=draft===undefined?pics.get(editId)?.url:draft;$('ePhoto').hidden=$('photoOff').hidden=!src;if(src)$('ePhoto').src=src;else $('ePhoto').removeAttribute('src');$('photoAdd').textContent=src?'Change photo':'Add photo'}
+$('photoAdd').onclick=()=>$('photoFile').click();
+$('photoOff').onclick=()=>{picking++;draft=null;showDraft()};
+$('photoFile').onchange=async e=>{const f=e.target.files[0],n=++picking;e.target.value='';if(!f)return;$('eErr').hidden=true;$('photoAdd').textContent='Adding photo…';$('eSave').disabled=true;
+  try{const p=await shrink(f);if(n===picking)draft=p}catch(x){if(n===picking){$('eErr').textContent='That photo could not be opened. Try a different one.';$('eErr').hidden=false}}
+  if(n===picking){$('eSave').disabled=false;showDraft()}};
 const F=['name','kind','minutes','servings','calories','ingredients','steps','link'];
-function openEdit(id,vals){editId=id;const r=vals||S.recipes.get(id)||{};for(const f of F)$('f-'+f).value=r[f]??'';$('eTitle').textContent=id?'Edit recipe':'Add recipe';$('eErr').hidden=true;$('edit').showModal()}
+function openEdit(id,vals){editId=id;draft=undefined;picking++;$('eSave').disabled=false;showDraft();const r=vals||S.recipes.get(id)||{};for(const f of F)$('f-'+f).value=r[f]??'';$('eTitle').textContent=id?'Edit recipe':'Add recipe';$('eErr').hidden=true;$('edit').showModal()}
 function openView(id,meal){
   const m=meal&&S.meals.get(meal),r=S.recipes.get(id);viewId=r?id:null;mealId=meal||null;
   $('vTitle').textContent=r?r.name:m.name;
   const lines=(t,tag)=>`<${tag}>`+String(t).split('\n').map(x=>x.trim()).filter(Boolean).map(x=>`<li>${esc(x)}</li>`).join('')+`</${tag}>`;
-  $('vBody').innerHTML=r?`<p class="facts">${esc(facts(r))}</p>${r.ingredients?'<h3>Ingredients</h3>'+lines(r.ingredients,'ul'):''}${r.steps?'<h3>Steps</h3>'+lines(r.steps,'ol'):''}${/^https:\/\//.test(r.link||'')?`<h3>Original</h3><a href="${esc(r.link)}">${esc(r.link)}</a>`:''}`:'<p class="facts">No saved recipe for this meal.</p>';
+  $('vBody').innerHTML=r?`${pics.has(id)?`<img src="${pics.get(id).url}" alt="Photo of ${esc(r.name)}">`:''}<p class="facts">${esc(facts(r))}</p>${r.ingredients?'<h3>Ingredients</h3>'+lines(r.ingredients,'ul'):''}${r.steps?'<h3>Steps</h3>'+lines(r.steps,'ol'):''}${/^https:\/\//.test(r.link||'')?`<h3>Original</h3><a href="${esc(r.link)}">${esc(r.link)}</a>`:''}`:'<p class="facts">No saved recipe for this meal.</p>';
   $('vMove').hidden=!m;if(m){$('m-date').value=m.date;$('m-kind').value=m.kind}
   for(const i of['vPlan','vEdit','vDel'])$(i).hidden=!r;
   $('view').showModal();$('view').scrollTop=0;
@@ -218,7 +231,7 @@ $('kNew').onclick=()=>{const name=$('k-find').value.trim();thenDay=pickDay;$('pi
 $('edit').addEventListener('cancel',()=>thenDay='');
 $('vPlan').onclick=()=>{$('view').close();openPlan(viewId)};
 $('vEdit').onclick=()=>{$('view').close();thenDay='';openEdit(viewId)};
-$('vDel').onclick=async()=>{const id=viewId,r=S.recipes.get(id);$('view').close();if(await put('recipes',id,null))toast('Deleted '+r.name,()=>put('recipes',id,r))};
+$('vDel').onclick=async()=>{const id=viewId,r=S.recipes.get(id);$('view').close();if(await put('recipes',id,null)){const pic=pics.get(id)?.data;if(pic)await savePics({[id]:null}).catch(()=>{});toast('Deleted '+r.name,async()=>{await put('recipes',id,r);if(pic)await savePics({[id]:pic}).catch(()=>toast('The recipe is back, but its photo could not be restored.'))})}};
 $('m-date').onchange=$('m-kind').onchange=()=>{const m=S.meals.get(mealId);if(m&&$('m-date').value)put('meals',mealId,{...m,date:$('m-date').value,kind:$('m-kind').value})};
 $('eForm').onsubmit=async e=>{e.preventDefault();
   const r={};for(const f of F){const v=$('f-'+f).value.trim();r[f]=['minutes','servings','calories'].includes(f)?(v?Number(v):null):v}
@@ -226,6 +239,7 @@ $('eForm').onsubmit=async e=>{e.preventDefault();
   if(bad){$('eErr').textContent=bad;$('eErr').hidden=false;return}
   const id=editId||uid(),day=thenDay;
   if(!await put('recipes',id,r)){$('eErr').textContent='Not saved. Your text is still here, so try again.';$('eErr').hidden=false;return}
+  if(draft!==undefined)try{await savePics({[id]:draft});draft=undefined}catch(x){editId=id;$('eErr').textContent='The recipe is saved, but the photo is not. Your phone may be low on space. Tap Save to try again.';$('eErr').hidden=false;return}
   $('edit').close();thenDay='';
   if(day){if(await addMeal(day,$('k-kind').value,id,r.name))toast('Saved and added to '+nice(day))}else toast('Recipe saved');
 };
@@ -239,19 +253,45 @@ const KEY='recipe-calendar:';
 const load=c=>JSON.parse(localStorage.getItem(KEY+c)||'{}');
 const write=(c,id,v)=>{const all=load(c);if(v)all[id]=v;else delete all[id];localStorage.setItem(KEY+c,JSON.stringify(all))};
 const store={doc(path){const[c,id]=path.split('/');return{set:async v=>write(c,id,v),delete:async()=>write(c,id,null)}}};
+// Photos are too big for localStorage, so they live in IndexedDB as id -> JPEG data URL, with a copy in memory.
+const pics=new Map(),okPic=d=>typeof d==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(d);
+const openPics=()=>new Promise((ok,no)=>{const q=indexedDB.open('recipe-calendar',1);q.onupgradeneeded=()=>q.result.createObjectStore('photos');q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+function remember(id,data){const old=pics.get(id);if(old)URL.revokeObjectURL(old.url);
+  if(!data){pics.delete(id);return}
+  const raw=atob(data.split(',')[1]),bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));pics.set(id,{data,url:URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}))})}
+// Saves every change in one go, or none of them. A null value removes that photo.
+async function savePics(changes){
+  const list=Object.entries(changes);if(!list.length)return;const d=await openPics();
+  try{await new Promise((ok,no)=>{const t=d.transaction('photos','readwrite'),o=t.objectStore('photos');for(const[id,v]of list)v?o.put(v,id):o.delete(id);t.oncomplete=ok;t.onabort=t.onerror=()=>no(t.error)})}finally{d.close()}
+  for(const[id,v]of list)remember(id,v);drawList();
+}
+async function loadPics(){
+  const d=await openPics();
+  try{await new Promise((ok,no)=>{const q=d.transaction('photos').objectStore('photos').openCursor();q.onerror=()=>no(q.error);q.onsuccess=()=>{const c=q.result;if(!c)return ok();if(okPic(c.value)&&!pics.has(c.key))remember(c.key,c.value);c.continue()}})}finally{d.close()}
+  drawList();
+}
+// Shrinks a picked photo so it saves quickly and leaves room for many more.
+async function shrink(file){
+  const url=URL.createObjectURL(file);
+  try{const i=new Image();i.src=url;await i.decode();const k=Math.min(1,1200/Math.max(i.naturalWidth,i.naturalHeight)),c=document.createElement('canvas');
+    c.width=Math.max(1,Math.round(i.naturalWidth*k));c.height=Math.max(1,Math.round(i.naturalHeight*k));const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);
+    const out=c.toDataURL('image/jpeg',.8);if(!okPic(out))throw 0;return out}finally{URL.revokeObjectURL(url)}
+}
 function refresh(){for(const c of['recipes','meals']){S[c]=new Map(Object.entries(load(c)));got[c]=true}draw()}
 function boot(){
   try{refresh();db=store}
   catch(e){note('This browser is blocking saved data, so recipes cannot be saved here.')}
 }
 show('calendar');draw();boot();
+let picsOk=false;const picsLoaded=loadPics().then(()=>picsOk=true,()=>{toast('Your photos could not be loaded.');return false});
 // Back up to a file, and restore from one. Restoring adds to what is here; it never removes anything.
 function drawBackup(){let d='';try{d=localStorage.getItem(KEY+'last-backup')||''}catch(e){}
-  $('lastBackup').textContent=(/^\d{4}-\d\d-\d\d$/.test(d)?'Last backup: '+fmt(parse(d),{month:'long',day:'numeric',year:'numeric'})+'. ':'No backup yet. ')+'Saves your recipes and calendar as one file. Keep it in Files or email it to yourself.'}
+  $('lastBackup').textContent=(/^\d{4}-\d\d-\d\d$/.test(d)?'Last backup: '+fmt(parse(d),{month:'long',day:'numeric',year:'numeric'})+'. ':'No backup yet. ')+'Saves your recipes, photos and calendar as one file. Keep it in Files or email it to yourself.'}
 $('backup').onclick=async()=>{
   if(!ready()){toast('There is no saved data to back up in this browser.');return}
   if(!S.recipes.size&&!S.meals.size){toast('Nothing to back up yet. Add a recipe first.');return}
-  const day=iso(plus(0)),text=JSON.stringify({app:'recipe-calendar',version:1,saved:day,recipes:Object.fromEntries(S.recipes),meals:Object.fromEntries(S.meals)},null,1);
+  const day=iso(plus(0)),text=JSON.stringify({app:'recipe-calendar',version:1,saved:day,recipes:Object.fromEntries(S.recipes),meals:Object.fromEntries(S.meals),photos:Object.fromEntries([...pics].filter(([id])=>S.recipes.has(id)).map(([id,p])=>[id,p.data]))},null,1);
+  if(!picsOk){toast('Your photos have not loaded, so the backup would miss them. Close the app, reopen it and try again.');return}
   busy=true;
   const file=new File([text],`recipe-calendar-${day}.json`,{type:'application/json'});
   try{
@@ -263,9 +303,10 @@ $('backup').onclick=async()=>{
 };
 function readBackup(text){
   const b=JSON.parse(text);if(b?.app!=='recipe-calendar'||!b.recipes||!b.meals)throw 0;
-  const okId=i=>/^[a-z0-9-]{1,60}$/.test(i),str=v=>typeof v==='string'?v:'',num=v=>Number.isFinite(v)&&v>=0?v:null,out={recipes:{},meals:{}};
+  const okId=i=>/^[a-z0-9-]{1,60}$/.test(i),str=v=>typeof v==='string'?v:'',num=v=>Number.isFinite(v)&&v>=0?v:null,out={recipes:{},meals:{},photos:{}};
   for(const[i,x]of Object.entries(b.recipes))if(okId(i)&&str(x?.name))out.recipes[i]={name:x.name,kind:KINDS.includes(x.kind)?x.kind:'',minutes:num(x.minutes),servings:num(x.servings),calories:num(x.calories),ingredients:str(x.ingredients),steps:str(x.steps),link:str(x.link)};
   for(const[i,x]of Object.entries(b.meals))if(okId(i)&&str(x?.name)&&/^\d{4}-\d\d-\d\d$/.test(x.date)&&KINDS.includes(x.kind))out.meals[i]={date:x.date,kind:x.kind,recipeId:str(x.recipeId),name:x.name};
+  for(const[i,x]of Object.entries(b.photos||{}))if(out.recipes[i]&&okPic(x))out.photos[i]=x;
   return out;
 }
 function writeAll(d){const old=['recipes','meals'].map(c=>[c,JSON.stringify(load(c))]);
@@ -276,10 +317,11 @@ $('restoreFile').onchange=async e=>{
   const f=e.target.files[0];if(!f){busy=false;return}let d;
   try{d=readBackup(await f.text())}catch(x){toast('That is not a Recipe Calendar backup file. Nothing was changed.');return}finally{e.target.value='';busy=false}
   try{
-    const before={recipes:load('recipes'),meals:load('meals')};
-    writeAll({recipes:{...before.recipes,...d.recipes},meals:{...before.meals,...d.meals}});
+    const before={recipes:load('recipes'),meals:load('meals')};await picsLoaded;const oldPics=Object.fromEntries(Object.keys(d.photos).map(i=>[i,pics.get(i)?.data||null]));
+    await savePics(d.photos);
+    try{writeAll({recipes:{...before.recipes,...d.recipes},meals:{...before.meals,...d.meals}})}catch(x){await savePics(oldPics).catch(()=>{});throw x}
     const n=Object.keys(d.recipes).length,m=Object.keys(d.meals).length;
-    toast(`Restored ${n} recipe${n===1?'':'s'} and ${m} planned meal${m===1?'':'s'}`,()=>{try{writeAll(before)}catch(x){toast('That could not be undone.')}});
+    toast(`Restored ${n} recipe${n===1?'':'s'} and ${m} planned meal${m===1?'':'s'}`,async()=>{try{writeAll(before);await savePics(oldPics)}catch(x){toast('That could not be undone.')}});
   }catch(x){toast('The backup could not be saved in this browser. Nothing was changed.')}
 };
 drawBackup();
