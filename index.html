@@ -125,6 +125,9 @@ fieldset{border:0;margin:0;padding:0}
 
 <script>
 {
+// What this copy of the page is made of, read before the script changes anything. Used to spot a newer version.
+const sig=doc=>[...doc.querySelectorAll('style,script:not([src]),header,main,dialog')].map(e=>e.outerHTML).join('');
+const mine=sig(document);let busy=false,waiting=0,checked=0;
 const $=i=>document.getElementById(i),KINDS=['Breakfast','Lunch','Dinner','Snack'];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const S={recipes:new Map(),meals:new Map()},got={recipes:false,meals:false};
@@ -249,11 +252,12 @@ $('backup').onclick=async()=>{
   if(!ready()){toast('There is no saved data to back up in this browser.');return}
   if(!S.recipes.size&&!S.meals.size){toast('Nothing to back up yet. Add a recipe first.');return}
   const day=iso(plus(0)),text=JSON.stringify({app:'recipe-calendar',version:1,saved:day,recipes:Object.fromEntries(S.recipes),meals:Object.fromEntries(S.meals)},null,1);
+  busy=true;
   const file=new File([text],`recipe-calendar-${day}.json`,{type:'application/json'});
   try{
     if(matchMedia('(pointer:coarse)').matches&&navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});
     else{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
-  }catch(e){if(e.name!=='AbortError')toast('The backup could not be made. Try again.');return}
+  }catch(e){if(e.name!=='AbortError')toast('The backup could not be made. Try again.');return}finally{busy=false}
   try{localStorage.setItem(KEY+'last-backup',day)}catch(e){}
   drawBackup();toast('Backup file created');
 };
@@ -266,10 +270,11 @@ function readBackup(text){
 }
 function writeAll(d){const old=['recipes','meals'].map(c=>[c,JSON.stringify(load(c))]);
   try{for(const c of['recipes','meals'])localStorage.setItem(KEY+c,JSON.stringify(d[c]))}catch(e){for(const[c,t]of old)localStorage.setItem(KEY+c,t);throw e}finally{refresh()}}
-$('restore').onclick=()=>$('restoreFile').click();
+$('restore').onclick=()=>{busy=true;$('restoreFile').click()};
+$('restoreFile').addEventListener('cancel',()=>busy=false);
 $('restoreFile').onchange=async e=>{
-  const f=e.target.files[0];if(!f)return;let d;
-  try{d=readBackup(await f.text())}catch(x){toast('That is not a Recipe Calendar backup file. Nothing was changed.');return}finally{e.target.value=''}
+  const f=e.target.files[0];if(!f){busy=false;return}let d;
+  try{d=readBackup(await f.text())}catch(x){toast('That is not a Recipe Calendar backup file. Nothing was changed.');return}finally{e.target.value='';busy=false}
   try{
     const before={recipes:load('recipes'),meals:load('meals')};
     writeAll({recipes:{...before.recipes,...d.recipes},meals:{...before.meals,...d.meals}});
@@ -279,6 +284,23 @@ $('restoreFile').onchange=async e=>{
 };
 drawBackup();
 addEventListener('storage',()=>{if(db)refresh()});
+// Each time the app is opened, look for a newer version and load it once nothing is in progress.
+const idle=()=>!busy&&$('toast').hidden&&!document.querySelector('dialog[open]')&&!$('find').value&&!document.activeElement?.matches('input,select,textarea');
+async function checkUpdate(){
+  if(!location.protocol.startsWith('http')||waiting||Date.now()-checked<30000)return;
+  checked=Date.now();
+  try{
+    const res=await fetch(location.pathname,{cache:'reload'});if(!res.ok)return;
+    const next=sig(new DOMParser().parseFromString(await res.text(),'text/html'));
+    if(!next.includes('recipe-calendar:')||next===mine)return;
+    // Try each new version once, so a page that cannot update never reloads in a loop.
+    if(sessionStorage.getItem(KEY+'tried')===next)return;
+    waiting=setInterval(()=>{if(!idle())return;clearInterval(waiting);try{sessionStorage.setItem(KEY+'tried',next)}catch(e){return}location.reload()},500);
+  }catch(e){}
+}
+checkUpdate();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
+addEventListener('pageshow',e=>{if(e.persisted)checkUpdate()});
 let seen=iso(plus(0));document.addEventListener('visibilitychange',()=>{const n=iso(plus(0));if(n!==seen){seen=n;draw()}});
 }
 </script></body></html>
