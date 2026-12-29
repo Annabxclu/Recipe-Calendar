@@ -160,7 +160,7 @@ function drawDays(){
   const today=iso(plus(0));let h='';
   for(let i=start;i<count;i++){
     const d=plus(i),k=iso(d),ms=(by[k]||[]).sort((a,b)=>KINDS.indexOf(a[1].kind)-KINDS.indexOf(b[1].kind));
-    if(i===start||d.getDay()===0){const s=new Date(d.getFullYear(),d.getMonth(),d.getDate()-d.getDay());h+=`<h2 class="wk">Week of ${fmt(s,{month:'long',day:'numeric',year:'numeric'})}</h2>`}
+    if(i===start||d.getDay()===1){const s=new Date(d.getFullYear(),d.getMonth(),d.getDate()-(d.getDay()+6)%7);h+=`<h2 class="wk">Week of ${fmt(s,{month:'long',day:'numeric',year:'numeric'})}</h2>`}
     const cal=ms.reduce((t,[,m])=>t+(Number(S.recipes.get(m.recipeId)?.calories)||0),0);
     h+=`<div class="day${k===today?' today':k<today?' past':''}"><div class="date">${k===today?'Today':fmt(d,{weekday:'short'})}<b>${d.getDate()}</b>${fmt(d,{month:'short'})}</div><div>${
       ms.map(([id,m])=>`<div class="meal"><button class="open" data-meal="${esc(id)}"><small>${esc(m.kind)}</small>${esc(mealName(m))}</button><button class="x" data-off="${esc(id)}" aria-label="Remove ${esc(mealName(m))}">×</button></div>`).join('')||'<div class="none">Nothing planned</div>'
