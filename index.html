@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Recipe calendar</title>
-<meta name="description" content="A recipe list and a day-by-day meal calendar.">
+<meta name="description" content="A recipe list, a day-by-day meal calendar and a workout schedule.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Recipes">
@@ -26,13 +26,13 @@ input,select,textarea{width:100%;min-height:46px;padding:10px 12px;border:1px so
 header{background:var(--beet);color:#fff;position:sticky;top:0;z-index:2}
 header h1{font-size:26px;padding-block:18px 12px}
 nav{display:flex;gap:6px}
-nav button{flex:1;background:none;color:#fff;border-radius:14px 14px 0 0;min-height:48px;font-size:17px}
+nav button{flex:1;padding-inline:4px;background:none;color:#fff;border-radius:14px 14px 0 0;min-height:48px;font-size:17px}
 nav button[aria-selected=true]{background:var(--bg);color:var(--ink)}
 header :focus-visible{outline-color:var(--lemon);outline-offset:-4px}
 #note{background:var(--lemon);color:#2b0f1c;padding-block:10px}
 </style>
 <header><div class="wrap"><h1>Recipe calendar</h1>
-<nav role="tablist"><button role="tab" id="t-calendar" aria-controls="calendar">Calendar</button><button role="tab" id="t-recipes" aria-controls="recipes">Recipes</button></nav></div></header>
+<nav role="tablist"><button role="tab" id="t-calendar" aria-controls="calendar">Calendar</button><button role="tab" id="t-recipes" aria-controls="recipes">Recipes</button><button role="tab" id="t-workouts" aria-controls="workouts">Workouts</button></nav></div></header>
 <div id="note" role="status" hidden><div class="wrap"></div></div>
 
 <style>
@@ -49,6 +49,10 @@ main{padding-block:12px 96px}
 .meal .open{flex:1;text-align:start;background:none;padding:4px 0;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
 .meal small{display:block;font-size:14px;font-weight:400;color:var(--soft)}
 .x{background:none;padding:0;width:44px;color:var(--soft);font-size:22px;font-weight:400}
+.tick{width:44px;padding:0;background:none;flex:none;display:grid;place-items:center}
+.tick i{width:26px;height:26px;border:2px solid var(--soft);border-radius:50%;display:grid;place-items:center}
+.tick[aria-pressed=true] i{background:var(--lemon);border-color:var(--lemon)}
+.tick[aria-pressed=true] i::after{content:"";width:6px;height:11px;border:solid #2b0f1c;border-width:0 3px 3px 0;transform:translateY(-2px) rotate(45deg)}
 .sum{font-size:14px;color:var(--soft);margin-top:4px}
 .plus{padding:0;width:44px;font-size:24px;line-height:1}
 .tools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding-block:8px 14px}
@@ -72,6 +76,11 @@ main{padding-block:12px 96px}
 <div id="list"></div>
 <div class="backup"><h2>Backup</h2><p id="lastBackup"></p>
 <div class="acts"><button id="backup">Back up</button><button id="restore">Restore</button><input type="file" id="restoreFile" accept=".json,application/json" aria-label="Backup file" hidden></div></div>
+</section>
+<section id="workouts" role="tabpanel" aria-labelledby="t-workouts" hidden>
+<button class="plain more" id="wEarlier">Show earlier week</button>
+<div id="wDays"></div>
+<button class="more" id="wLater">Show 2 more weeks</button>
 </section></main>
 
 <style>
@@ -127,6 +136,16 @@ dialog img{display:block;width:100%;max-height:320px;object-fit:cover;border-rad
 <div id="pickList"></div>
 <div class="acts"><button id="kNew">New recipe</button><button data-close>Cancel</button></div></dialog>
 
+<dialog id="work" aria-labelledby="wTitle"><form id="wForm"><h2 id="wTitle">Add workout</h2>
+<label>Workout<input id="w-name" required maxlength="120" list="wNames" autocomplete="off" placeholder="Leg day, walk, yoga"></label><datalist id="wNames"></datalist>
+<div class="two"><label>Time (optional)<input id="w-time" type="time"></label><label>Minutes<input id="w-minutes" type="number" min="0" inputmode="numeric"></label></div>
+<label>Exercises or notes<textarea id="w-notes" rows="4" placeholder="Squats, 3 sets of 10"></textarea></label>
+<div id="wNew"><fieldset><legend>Days (pick one or more)</legend><div class="chips" id="wChips"></div></fieldset>
+<label>Repeat<select id="w-repeat"><option value="1">Does not repeat</option><option value="4">Every week for 4 weeks</option><option value="8">Every week for 8 weeks</option><option value="12">Every week for 12 weeks</option></select></label></div>
+<label id="wMove">Day<input id="w-date" type="date"></label>
+<p class="err" id="wErr" role="alert" hidden></p>
+<div class="acts"><button class="main">Save workout</button><button type="button" id="wDel">Delete</button><button type="button" id="wDelAll">Delete this and later repeats</button><button type="button" data-close>Cancel</button></div></form></dialog>
+
 <div id="toast" role="status" hidden><span></span><button>Undo</button></div>
 
 <script>
@@ -136,14 +155,14 @@ const sig=doc=>[...doc.querySelectorAll('style,script:not([src]),header,main,dia
 const mine=sig(document);let busy=false,waiting=0,checked=0;
 const $=i=>document.getElementById(i),KINDS=['Breakfast','Lunch','Dinner','Snack'];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const S={recipes:new Map(),meals:new Map()},got={recipes:false,meals:false};
+const COLS=['recipes','meals','workouts'],S={recipes:new Map(),meals:new Map(),workouts:new Map()},got={recipes:false,meals:false,workouts:false};
 let db=null,start=0,count=14,editId=null,viewId=null,mealId=null,planId=null,picked=new Set(),pickDay='',thenDay='',timer,tab='calendar';
 const pad=n=>String(n).padStart(2,'0'),iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const plus=n=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),d.getDate()+n)};
 const parse=s=>{const[a,b,c]=s.split('-').map(Number);return new Date(a,b-1,c)};
 const fmt=(d,o)=>d.toLocaleDateString('en-US',o),nice=s=>fmt(parse(s),{weekday:'long',month:'short',day:'numeric'});
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
-const ready=()=>db&&got.recipes&&got.meals;
+const ready=()=>db&&COLS.every(c=>got[c]);
 const opts=(a,first)=>(first?`<option value="">${first}</option>`:'')+a.map(k=>`<option>${k}</option>`).join('');
 $('kindFilter').innerHTML=opts(KINDS,'All meals');$('f-kind').innerHTML=opts(KINDS,'Any meal');
 for(const i of['m-kind','p-kind','k-kind'])$(i).innerHTML=opts(KINDS);
@@ -184,8 +203,41 @@ function drawList(){
   const next={};for(const m of S.meals.values())if(m.recipeId&&m.date>=today&&(!next[m.recipeId]||m.date<next[m.recipeId]))next[m.recipeId]=m.date;
   $('list').innerHTML=sorted().filter(([,r])=>(!k||!r.kind||r.kind===k)&&(r.name+' '+(r.ingredients||'')).toLowerCase().includes(q)).map(([id,r])=>`<div class="rec">${pics.has(id)?`<img src="${pics.get(id).url}" alt="" decoding="async">`:''}<button class="open" data-view="${esc(id)}">${esc(r.name)}<small>${esc(facts(r))}</small>${next[id]?`<small>Next: ${nice(next[id])}</small>`:''}</button><button data-plan="${esc(id)}" aria-label="Plan ${esc(r.name)}">Plan</button></div>`).join('')||'<p class="none">No recipes match that search.</p>';
 }
-function draw(){drawDays();drawList()}
-function show(t){tab=t;for(const i of['calendar','recipes']){$(i).hidden=i!==t;$('t-'+i).setAttribute('aria-selected',i===t)}}
+let wStart=0,wCount=14,workId=null;
+const clock=t=>t?new Date(2000,0,1,...t.split(':').map(Number)).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}):'';
+function drawWork(){
+  const by={};for(const[id,w]of S.workouts)(by[w.date]??=[]).push([id,w]);
+  const today=iso(plus(0));let h='';
+  for(let i=wStart;i<wCount;i++){
+    const d=plus(i),k=iso(d),ws=(by[k]||[]).sort((a,b)=>(a[1].time||'99').localeCompare(b[1].time||'99')||a[1].name.localeCompare(b[1].name));
+    if(i===wStart||d.getDay()===1){const s=new Date(d.getFullYear(),d.getMonth(),d.getDate()-(d.getDay()+6)%7);h+=`<h2 class="wk">Week of ${fmt(s,{month:'long',day:'numeric',year:'numeric'})}</h2>`}
+    h+=`<div class="day${k===today?' today':k<today?' past':''}"><div class="date">${k===today?'Today':fmt(d,{weekday:'short'})}<b>${d.getDate()}</b>${fmt(d,{month:'short'})}</div><div>${
+      ws.map(([id,w])=>{const f=[clock(w.time),w.minutes&&w.minutes+' min'].filter(Boolean).join(' · ');return`<div class="meal"><button class="open" data-work="${esc(id)}">${f?`<small>${esc(f)}</small>`:''}${esc(w.name)}</button><button class="tick" data-done="${esc(id)}" aria-pressed="${!!w.done}" aria-label="${esc(w.name)} done"><i></i></button></div>`}).join('')||'<div class="none">Nothing planned</div>'
+    }</div><button class="plus" data-addwork="${k}" aria-label="Add a workout on ${nice(k)}">+</button></div>`;
+  }
+  $('wDays').innerHTML=h;
+}
+const W=['name','time','minutes','notes'];
+// Later workouts made by the same repeat, this one included.
+const laterRepeats=id=>{const w=S.workouts.get(id);return w?.series?[...S.workouts].filter(([,x])=>x.series===w.series&&x.date>=w.date).map(([i])=>i):[]};
+function openWork(id,day){
+  workId=id;const w=S.workouts.get(id)||{};for(const f of W)$('w-'+f).value=w[f]??'';
+  $('wTitle').textContent=id?'Edit workout':'Add workout';$('wErr').hidden=true;$('wNew').hidden=!!id;$('wMove').hidden=$('wDel').hidden=!id;$('wDelAll').hidden=laterRepeats(id).length<2;
+  $('wNames').innerHTML=[...new Set([...S.workouts.values()].map(x=>x.name))].sort().map(n=>`<option value="${esc(n)}">`).join('');
+  if(id)$('w-date').value=w.date;
+  else{picked=new Set([day]);$('w-repeat').value='1';const a=parse(day);
+    $('wChips').innerHTML=Array.from({length:7},(_,i)=>{const d=new Date(a.getFullYear(),a.getMonth(),a.getDate()+i);return`<button type="button" aria-pressed="${!i}" data-day="${iso(d)}">${fmt(d,{weekday:'short'})}<br>${fmt(d,{month:'short',day:'numeric'})}</button>`}).join('')}
+  $('work').showModal();$('work').scrollTop=0;
+}
+// Saves many workouts at once, or none. A null value deletes that one.
+function putWorkouts(changes){
+  if(!ready()){toast('Saving is not available in this browser.');return false}
+  try{const all=load('workouts');for(const[id,w]of Object.entries(changes))if(w)all[id]=w;else delete all[id];localStorage.setItem(KEY+'workouts',JSON.stringify(all))}
+  catch(e){toast('That did not save. Your browser may be out of space or blocking saved data.');return false}
+  refresh();return true;
+}
+function draw(){drawDays();drawList();drawWork()}
+function show(t){tab=t;for(const i of['calendar','recipes','workouts']){$(i).hidden=i!==t;$('t-'+i).setAttribute('aria-selected',i===t)}}
 
 let draft,picking=0; // draft: undefined = photo unchanged, null = removed, text = new photo
 function showDraft(){const src=draft===undefined?pics.get(editId)?.url:draft;$('ePhoto').hidden=$('photoOff').hidden=!src;if(src)$('ePhoto').src=src;else $('ePhoto').removeAttribute('src');$('photoAdd').textContent=src?'Change photo':'Add photo'}
@@ -216,6 +268,9 @@ document.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if('close'in d){b.closest('dialog').close();thenDay=''}
   else if(d.add)openPick(d.add);
+  else if(d.addwork)openWork(null,d.addwork);
+  else if(d.work)openWork(d.work);
+  else if(d.done){const w=S.workouts.get(d.done);await put('workouts',d.done,{...w,done:!w.done})}
   else if(d.meal)openView(S.meals.get(d.meal).recipeId,d.meal);
   else if(d.off){const m=S.meals.get(d.off);if(await put('meals',d.off,null))toast('Removed from '+nice(m.date),()=>put('meals',d.off,m))}
   else if(d.view)openView(d.view);
@@ -223,8 +278,27 @@ document.addEventListener('click',async e=>{
   else if(d.day){const on=!picked.has(d.day);on?picked.add(d.day):picked.delete(d.day);b.setAttribute('aria-pressed',on)}
   else if(d.pick||'free'in d){const n=d.pick?S.recipes.get(d.pick).name:$('k-find').value.trim();$('pick').close();if(await addMeal(pickDay,$('k-kind').value,d.pick,n))toast('Added to '+nice(pickDay))}
 });
-for(const t of['calendar','recipes'])$('t-'+t).onclick=()=>{show(t);scrollTo(0,0)};
+for(const t of['calendar','recipes','workouts'])$('t-'+t).onclick=()=>{show(t);scrollTo(0,0)};
 $('earlier').onclick=()=>{start-=7;drawDays()};$('later').onclick=()=>{count+=14;drawDays()};
+$('wEarlier').onclick=()=>{wStart-=7;drawWork()};$('wLater').onclick=()=>{wCount+=14;drawWork()};
+// Picking a workout used before fills in whatever is still blank.
+$('w-name').onchange=()=>{if(workId)return;const n=$('w-name').value.trim().toLowerCase(),w=[...S.workouts.values()].filter(x=>x.name.toLowerCase()===n).sort((a,b)=>b.date.localeCompare(a.date))[0];if(w)for(const f of['time','minutes','notes'])if(!$('w-'+f).value)$('w-'+f).value=w[f]??''};
+$('wForm').onsubmit=e=>{e.preventDefault();
+  const v={};for(const f of W)v[f]=$('w-'+f).value.trim();v.minutes=v.minutes?Number(v.minutes):null;
+  const fail=t=>{$('wErr').textContent=t;$('wErr').hidden=false};
+  if(!v.name)return fail('Give the workout a name.');
+  const changes={};
+  if(workId){if(!$('w-date').value)return fail('Pick a day.');changes[workId]={...S.workouts.get(workId),...v,date:$('w-date').value}}
+  else{if(!picked.size)return fail('Pick at least one day.');
+    const n=Number($('w-repeat').value),series=n>1?uid():'';
+    for(const k of picked)for(let i=0;i<n;i++){const d=parse(k);changes[uid()]={...v,date:iso(new Date(d.getFullYear(),d.getMonth(),d.getDate()+7*i)),done:false,series}}}
+  if(!putWorkouts(changes))return fail('Not saved. Your text is still here, so try again.');
+  $('work').close();const ids=Object.keys(changes);
+  if(workId)toast('Workout saved');else toast(ids.length===1?'Workout added':ids.length+' workouts added',()=>putWorkouts(Object.fromEntries(ids.map(i=>[i,null]))));
+};
+function dropWork(ids){const old=Object.fromEntries(ids.map(i=>[i,S.workouts.get(i)]));$('work').close();
+  if(putWorkouts(Object.fromEntries(ids.map(i=>[i,null]))))toast(ids.length===1?'Workout deleted':ids.length+' workouts deleted',()=>putWorkouts(old))}
+$('wDel').onclick=()=>dropWork([workId]);$('wDelAll').onclick=()=>dropWork(laterRepeats(workId));
 $('find').oninput=$('kindFilter').onchange=drawList;$('k-find').oninput=drawPick;
 $('new').onclick=()=>{thenDay='';openEdit(null)};
 $('kNew').onclick=()=>{const name=$('k-find').value.trim();thenDay=pickDay;$('pick').close();openEdit(null,{name,kind:$('k-kind').value})};
@@ -277,7 +351,7 @@ async function shrink(file){
     c.width=Math.max(1,Math.round(i.naturalWidth*k));c.height=Math.max(1,Math.round(i.naturalHeight*k));const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);
     const out=c.toDataURL('image/jpeg',.8);if(!okPic(out))throw 0;return out}finally{URL.revokeObjectURL(url)}
 }
-function refresh(){for(const c of['recipes','meals']){S[c]=new Map(Object.entries(load(c)));got[c]=true}draw()}
+function refresh(){for(const c of COLS){S[c]=new Map(Object.entries(load(c)));got[c]=true}draw()}
 function boot(){
   try{refresh();db=store}
   catch(e){note('This browser is blocking saved data, so recipes cannot be saved here.')}
@@ -286,11 +360,11 @@ show('calendar');draw();boot();
 let picsOk=false;const picsLoaded=loadPics().then(()=>picsOk=true,()=>{toast('Your photos could not be loaded.');return false});
 // Back up to a file, and restore from one. Restoring adds to what is here; it never removes anything.
 function drawBackup(){let d='';try{d=localStorage.getItem(KEY+'last-backup')||''}catch(e){}
-  $('lastBackup').textContent=(/^\d{4}-\d\d-\d\d$/.test(d)?'Last backup: '+fmt(parse(d),{month:'long',day:'numeric',year:'numeric'})+'. ':'No backup yet. ')+'Saves your recipes, photos and calendar as one file. Keep it in Files or email it to yourself.'}
+  $('lastBackup').textContent=(/^\d{4}-\d\d-\d\d$/.test(d)?'Last backup: '+fmt(parse(d),{month:'long',day:'numeric',year:'numeric'})+'. ':'No backup yet. ')+'Saves your recipes, photos, meal calendar and workouts as one file. Keep it in Files or email it to yourself.'}
 $('backup').onclick=async()=>{
   if(!ready()){toast('There is no saved data to back up in this browser.');return}
-  if(!S.recipes.size&&!S.meals.size){toast('Nothing to back up yet. Add a recipe first.');return}
-  const day=iso(plus(0)),text=JSON.stringify({app:'recipe-calendar',version:1,saved:day,recipes:Object.fromEntries(S.recipes),meals:Object.fromEntries(S.meals),photos:Object.fromEntries([...pics].filter(([id])=>S.recipes.has(id)).map(([id,p])=>[id,p.data]))},null,1);
+  if(!S.recipes.size&&!S.meals.size&&!S.workouts.size){toast('Nothing to back up yet.');return}
+  const day=iso(plus(0)),text=JSON.stringify({app:'recipe-calendar',version:1,saved:day,recipes:Object.fromEntries(S.recipes),meals:Object.fromEntries(S.meals),workouts:Object.fromEntries(S.workouts),photos:Object.fromEntries([...pics].filter(([id])=>S.recipes.has(id)).map(([id,p])=>[id,p.data]))},null,1);
   if(!picsOk){toast('Your photos have not loaded, so the backup would miss them. Close the app, reopen it and try again.');return}
   busy=true;
   const file=new File([text],`recipe-calendar-${day}.json`,{type:'application/json'});
@@ -303,25 +377,26 @@ $('backup').onclick=async()=>{
 };
 function readBackup(text){
   const b=JSON.parse(text);if(b?.app!=='recipe-calendar'||!b.recipes||!b.meals)throw 0;
-  const okId=i=>/^[a-z0-9-]{1,60}$/.test(i),str=v=>typeof v==='string'?v:'',num=v=>Number.isFinite(v)&&v>=0?v:null,out={recipes:{},meals:{},photos:{}};
+  const okId=i=>/^[a-z0-9-]{1,60}$/.test(i),str=v=>typeof v==='string'?v:'',num=v=>Number.isFinite(v)&&v>=0?v:null,out={recipes:{},meals:{},workouts:{},photos:{}};
   for(const[i,x]of Object.entries(b.recipes))if(okId(i)&&str(x?.name))out.recipes[i]={name:x.name,kind:KINDS.includes(x.kind)?x.kind:'',minutes:num(x.minutes),servings:num(x.servings),calories:num(x.calories),ingredients:str(x.ingredients),steps:str(x.steps),link:str(x.link)};
   for(const[i,x]of Object.entries(b.meals))if(okId(i)&&str(x?.name)&&/^\d{4}-\d\d-\d\d$/.test(x.date)&&KINDS.includes(x.kind))out.meals[i]={date:x.date,kind:x.kind,recipeId:str(x.recipeId),name:x.name};
+  for(const[i,x]of Object.entries(b.workouts||{}))if(okId(i)&&str(x?.name)&&/^\d{4}-\d\d-\d\d$/.test(x.date))out.workouts[i]={name:x.name,date:x.date,time:/^\d\d:\d\d$/.test(x.time)?x.time:'',minutes:num(x.minutes),notes:str(x.notes),done:x.done===true,series:str(x.series)};
   for(const[i,x]of Object.entries(b.photos||{}))if(out.recipes[i]&&okPic(x))out.photos[i]=x;
   return out;
 }
-function writeAll(d){const old=['recipes','meals'].map(c=>[c,JSON.stringify(load(c))]);
-  try{for(const c of['recipes','meals'])localStorage.setItem(KEY+c,JSON.stringify(d[c]))}catch(e){for(const[c,t]of old)localStorage.setItem(KEY+c,t);throw e}finally{refresh()}}
+function writeAll(d){const old=COLS.map(c=>[c,JSON.stringify(load(c))]);
+  try{for(const c of COLS)localStorage.setItem(KEY+c,JSON.stringify(d[c]))}catch(e){for(const[c,t]of old)localStorage.setItem(KEY+c,t);throw e}finally{refresh()}}
 $('restore').onclick=()=>{busy=true;$('restoreFile').click()};
 $('restoreFile').addEventListener('cancel',()=>busy=false);
 $('restoreFile').onchange=async e=>{
   const f=e.target.files[0];if(!f){busy=false;return}let d;
   try{d=readBackup(await f.text())}catch(x){toast('That is not a Recipe Calendar backup file. Nothing was changed.');return}finally{e.target.value='';busy=false}
   try{
-    const before={recipes:load('recipes'),meals:load('meals')};await picsLoaded;const oldPics=Object.fromEntries(Object.keys(d.photos).map(i=>[i,pics.get(i)?.data||null]));
+    const before={recipes:load('recipes'),meals:load('meals'),workouts:load('workouts')};await picsLoaded;const oldPics=Object.fromEntries(Object.keys(d.photos).map(i=>[i,pics.get(i)?.data||null]));
     await savePics(d.photos);
-    try{writeAll({recipes:{...before.recipes,...d.recipes},meals:{...before.meals,...d.meals}})}catch(x){await savePics(oldPics).catch(()=>{});throw x}
-    const n=Object.keys(d.recipes).length,m=Object.keys(d.meals).length;
-    toast(`Restored ${n} recipe${n===1?'':'s'} and ${m} planned meal${m===1?'':'s'}`,async()=>{try{writeAll(before);await savePics(oldPics)}catch(x){toast('That could not be undone.')}});
+    try{writeAll({recipes:{...before.recipes,...d.recipes},meals:{...before.meals,...d.meals},workouts:{...before.workouts,...d.workouts}})}catch(x){await savePics(oldPics).catch(()=>{});throw x}
+    const n=Object.keys(d.recipes).length,m=Object.keys(d.meals).length,w=Object.keys(d.workouts).length;
+    toast(`Restored ${n} recipe${n===1?'':'s'}, ${m} planned meal${m===1?'':'s'} and ${w} workout${w===1?'':'s'}`,async()=>{try{writeAll(before);await savePics(oldPics)}catch(x){toast('That could not be undone.')}});
   }catch(x){toast('The backup could not be saved in this browser. Nothing was changed.')}
 };
 drawBackup();
